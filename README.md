@@ -4,7 +4,8 @@ A small controlled study in MuJoCo. A LeKiwi-style robot is asked to pick up a m
 side** (front, left or right). Three methods are compared:
 
 - **A.** pick from there, without moving the base
-- **B.** move to the spot with the best predicted success, then pick (same picking policy as A)
+- **B.** move to the spot with the best predicted success, then pick (its picking policy learns only from
+  starts near the parking spot; A's learns from starts up to 20 cm off)
 - **C.** one policy that moves the base and arm together
 
 Every attempt starts where a navigation stack might leave the robot: near the mug, but 5, 15 or 30 cm
@@ -12,6 +13,11 @@ off the ideal parking spot. No method is given a map.
 
 Part 1 varies how many different rooms the demonstrations cover (5 or 500, same total time). Part 2
 gives the 500-room policies either 100 more demonstrations or 100 corrections of their own mistakes.
+
+Two published claims are also checked in this setup. This is a test of the claims, not a replication
+of the papers' systems: [Mobi-π](https://arxiv.org/abs/2505.23692) (small parking errors halve a
+fixed-base policy's success, and re-parking wins most of it back) and
+[I3L](https://arxiv.org/abs/2610.17748) (100 corrections beat 100 extra demonstrations).
 
 **Status:** all code is in place. No results yet.
 

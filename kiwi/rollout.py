@@ -1,6 +1,7 @@
 """One episode of each kind. Every function takes one job tuple so it can run in a process pool.
 
-Policies: "pick" keeps the base still, "combined" moves everything.
+Policies: "pick" and "spot" keep the base still, "combined" moves everything. "pick" learns from
+starts up to 20 cm off, "spot" only from near the parking spot.
 """
 import numpy as np
 
@@ -8,8 +9,9 @@ from .env import MIN_DISTANCE, SIDE_TOLERANCE, VMAX, Env, wrap
 from .expert import HELD, Expert
 from .learn import load
 
-START_ERROR = {"pick": 0.2, "combined": 0.35}  # largest starting error seen in training, m
+START_ERROR = {"pick": 0.2, "spot": 0.05, "combined": 0.35}  # largest starting error seen in training, m
 STUCK_STEPS = 30  # 3 s
+KNOCK = np.cos(np.deg2rad(3))  # the expert saves about half of the mugs tilted this far, far fewer later
 _w = {}
 
 
@@ -22,7 +24,7 @@ def world():
 
 def policy_action(net, obs, kind):
     a = np.clip(net(obs), -1, 1)
-    if kind == "pick":
+    if kind != "combined":
         a[:3] = 0
     return a
 
@@ -53,7 +55,8 @@ def _finish_with_expert(env, expert, obs, kind):
 
 
 class Watcher:
-    """Automatic takeover rule: about to collide, no progress for 3 s, or closed on nothing."""
+    """Automatic takeover rule: about to collide, no progress for 3 s, closed on nothing, or
+    the open gripper has knocked the mug."""
 
     def __init__(self, env):
         self.e, self.best, self.since = env, np.inf, 0
@@ -67,6 +70,8 @@ class Watcher:
             return "collision"
         if e.d.ctrl[e.act_grip] < 0 and e.d.qpos[e.grip_q] < HELD[0]:
             return "empty grasp"
+        if e.d.ctrl[e.act_grip] > 0 and e.d.xmat[e.mug_body][8] < KNOCK:
+            return "knock"
         gap = np.linalg.norm(e.tip - e.mug)
         if gap < self.best - 0.01 or e.mug[2] > 0.06:
             self.best, self.since = gap, 0
@@ -134,7 +139,7 @@ def drive_then_pick(env, net, obs, pose):
             v *= min(1, VMAX[0] / (np.linalg.norm(v) + 1e-9))
             a = np.array([*(v / VMAX[:2]), 2.5 * turn / VMAX[2], 0, 0, 0, 0, 0, 1.0])
         else:
-            a = policy_action(net, obs, "pick")
+            a = policy_action(net, obs, "spot")
         obs, done, ok = env.step(a)
     return ok
 
@@ -150,7 +155,7 @@ def practice(job):
 
 
 def evaluate(job):
-    """Methods: A picks from where it is, B moves to the best-scoring spot first, C moves everything."""
+    """Methods: A and S pick from where they are, B moves to the best-scoring spot first, C moves everything."""
     method, path, scorer, n_obstacles, error, seed = job
     env, expert = world()
     obs = env.reset(seed, n_obstacles, error=error)
@@ -159,7 +164,7 @@ def evaluate(job):
         best = load(scorer)(spot_features(obs, poses))[:, 0].argmax()
         ok = drive_then_pick(env, load(path), obs, poses[best])
     else:
-        net, kind, done = load(path), "pick" if method == "A" else "combined", False
+        net, kind, done = load(path), "combined" if method == "C" else "pick", False
         while not done:
             obs, done, ok = env.step(policy_action(net, obs, kind))
     return [ok, env.collided, env.tipped, env.t]

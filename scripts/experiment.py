@@ -29,11 +29,13 @@ TUNE_STEPS = 200 if args.tiny else 10_000
 PRACTICE = 64 if args.tiny else 3_000
 ROUNDS, PER_ROUND = (2, 3) if args.tiny else (4, 25)
 TESTS = 8 if args.tiny else 100  # per training seed and condition
-KINDS = ["pick", "combined"]
+KINDS = ["pick", "spot", "combined"]
+KIND = {"A": "pick", "B": "spot", "C": "combined", "S": "spot"}  # S: the spot policy without re-parking
 ROOMS = [5, 500]
 SETUPS = ["5 rooms", "500 rooms", "+demos", "+corrections"]
 CONDITIONS = [(n, e) for n in (0, 5) for e in (0.05, 0.15, 0.30)]
-TEST_SEED = 50_000_000  # rooms and mugs never used in training
+SWEEP = [(0, e) for e in (0.0, 0.03, 0.05, 0.10, 0.15, 0.20)]  # Mobi-pi's test: parked this far off
+TEST_SEED = 60_000_000  # never used in training; the pilot's test scenes started at 50,000,000
 
 
 def save(path, **arrays):
@@ -57,7 +59,7 @@ def scorer(setup, s):
 
 def first_seed(s, use, kind="pick"):
     """Separate blocks of scene seeds for every training seed and use."""
-    return 1_000_000 * (1 + 10 * s + use) + 500_000 * KINDS.index(kind)
+    return 1_000_000 * (1 + 10 * s + use) + 300_000 * KINDS.index(kind)
 
 
 def rooms(s, n, i):
@@ -102,6 +104,21 @@ def log(message):
     print(f"[{(time.time() - T0) / 60:6.1f} min] {message}", flush=True)
 
 
+def test(pool, name, setup, methods, conditions, s):
+    path = OUT / f"{name}.json"
+    if path.exists():
+        return
+    jobs = [(m, model(setup, KIND[m], s), scorer(setup, s), n, e, TEST_SEED + i)
+            for m in methods for n, e in conditions for i in range(TESTS)]
+    r = pool.map(rollout.evaluate, jobs, chunksize=8)
+    rows = [dict(method=j[0], setup=setup, train_seed=s, obstacles=j[3], error=j[4], scene=j[5],
+                 success=bool(a), collided=bool(b), tipped=bool(c), steps=int(t)) for j, (a, b, c, t) in zip(jobs, r)]
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rows))
+    os.replace(tmp, path)
+    log(f"{name}: " + ", ".join(f"{m} {np.mean([q['success'] for q in rows if q['method'] == m]):.0%}" for m in methods))
+
+
 def main(pool):
     log("1. demonstrations")
     for s in SEEDS:
@@ -144,7 +161,7 @@ def main(pool):
             name = f"practice_{setup.replace(' ', '_')}_{s}"
             if not (OUT / f"{name}.npz").exists():
                 n, seed0 = 5 if setup == "5 rooms" else 500, first_seed(s, 7)
-                r = pool.map(rollout.practice, [(model(setup, "pick", s), rooms(s, n, i), seed0 + i) for i in range(PRACTICE)], chunksize=8)
+                r = pool.map(rollout.practice, [(model(setup, "spot", s), rooms(s, n, i), seed0 + i) for i in range(PRACTICE)], chunksize=8)
                 y = np.array([b for _, b in r], np.float32)[:, None]
                 save(OUT / f"{name}.npz", x=np.array([a for a, _ in r]), y=y)
                 log(f"{name}: {y.mean():.0%} of random spots worked")
@@ -154,18 +171,8 @@ def main(pool):
     log("5. tests")
     for s in SEEDS:
         for setup in SETUPS:
-            path = OUT / f"test_{setup.replace(' ', '_')}_{s}.json"
-            if path.exists():
-                continue
-            jobs = [(m, model(setup, "combined" if m == "C" else "pick", s), scorer(setup, s), n, e, TEST_SEED + i)
-                    for m in "ABC" for n, e in CONDITIONS for i in range(TESTS)]
-            r = pool.map(rollout.evaluate, jobs, chunksize=8)
-            rows = [dict(method=j[0], setup=setup, train_seed=s, obstacles=j[3], error=j[4], scene=j[5],
-                         success=bool(a), collided=bool(b), tipped=bool(c), steps=int(t)) for j, (a, b, c, t) in zip(jobs, r)]
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(rows))
-            os.replace(tmp, path)
-            log(f"{setup}, seed {s}: " + ", ".join(f"{m} {np.mean([q['success'] for q in rows if q['method'] == m]):.0%}" for m in "ABC"))
+            test(pool, f"test_{setup.replace(' ', '_')}_{s}", setup, "ABC", CONDITIONS, s)
+        test(pool, f"sweep_{s}", "500 rooms", "S", SWEEP, s)
     log("done")
 
 

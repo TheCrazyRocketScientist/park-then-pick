@@ -50,6 +50,33 @@ for m in METHODS:
         q = [r for r in rows if r["method"] == m and r["setup"] == s]
         c, t, ok = (np.mean([r[k] for r in q]) for k in ("collided", "tipped", "success"))
         lines.append(f"| {m} | {s} | {c:.0%} | {t:.0%} | {max(0, 1 - ok - c - t):.0%} |")
+# --- the two papers' claims, measured here ------------------------------------------
+sweep = [r for f in sorted(out.glob("sweep_*.json")) for r in json.loads(f.read_text())]
+offs = sorted({r["error"] for r in sweep})
+S = np.zeros((len(offs), len(seeds), len(scenes)))
+for r in sweep:
+    S[offs.index(r["error"]), seeds.index(r["train_seed"]), scenes.index(r["scene"])] = r["success"]
+curve = S.mean((1, 2))
+below = np.flatnonzero(curve < curve[0] / 2)
+if len(below):  # first crossing, by straight-line interpolation
+    k = below[0]
+    halved = f"{100 * np.interp(curve[0] / 2, [curve[k], curve[k - 1]], [offs[k], offs[k - 1]]):.0f} cm"
+else:
+    halved = f"not reached by {100 * offs[-1]:.0f} cm"
+lines += ["", "## Do two papers' claims hold here?", "", "### Mobi-pi (arXiv 2505.23692): parking error", "",
+          "The policy trained near the parking spot, run without re-parking, 500 rooms, no obstacles.", "",
+          "| Off by | " + " | ".join(f"{100 * e:.0f} cm" for e in offs) + " |", "|---" * (len(offs) + 1) + "|",
+          "| Success | " + " | ".join(pct(interval(x)) for x in S) + " |", "",
+          f"- Success halves at: **{halved}** (paper: 3 to 21 cm, depending on the task)"]
+i, k5, k30 = setups.index("500 rooms"), offs.index(0.05), errors.index(0.3)
+lines.append(f"- Re-parking from 30 cm off (B) minus not moving from 5 cm off: **{pct(interval(success['B'][i, 0, k30] - S[k5]))}** points (paper: about equal in four of five tasks)")
+lines += ["", "### I3L (arXiv 2610.17748): 100 corrections against 100 extra demonstrations", "",
+          "| Policy | Corrections minus demos, points | Expert seconds: corrections | demos |", "|---|---|---|---|"]
+length = lambda pattern: sum(len(np.load(f)["x"]) for f in out.glob(pattern)) / 10 / len(seeds)
+for m, kind in zip(METHODS, ("pick", "spot", "combined")):
+    d = (success[m][setups.index("+corrections")] - success[m][setups.index("+demos")]).mean((0, 1))
+    lines.append(f"| {m} | {pct(interval(d))} | {length(f'fix_{kind}_*.npz'):.0f} | {length(f'extra_{kind}_*.npz'):.0f} |")
+lines.append("\nPaper: +35.6 points on average.")
 (out / "results.md").write_text("\n".join(lines) + "\n")
 
 fig, axes = plt.subplots(len(clutter), len(setups), figsize=(2.7 * len(setups) + 0.6, 2.7 * len(clutter) + 0.9), sharex=True, sharey=True, squeeze=False)

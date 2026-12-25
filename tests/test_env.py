@@ -2,6 +2,7 @@ import warnings
 
 warnings.filterwarnings("ignore")
 import kiwi  # noqa: F401
+import mujoco
 import numpy as np
 
 from kiwi import rollout
@@ -98,3 +99,12 @@ def test_takeover_when_nothing_happens():
         reasons.append(watcher.reason())
         env.step(np.array([0, 0, 0, 0, 0, 0, 0, 0, 1.0]))
     assert reasons.index("stuck") >= 29
+
+
+def test_takeover_when_the_mug_is_knocked():
+    env.reset(0, 0, error=0.05)
+    watcher = rollout.Watcher(env)
+    assert watcher.reason() is None
+    env.d.qpos[env.mug_q + 3:env.mug_q + 7] = [np.cos(0.05), np.sin(0.05), 0, 0]  # tilted by 0.1 rad
+    mujoco.mj_forward(env.m, env.d)
+    assert watcher.reason() == "knock"
