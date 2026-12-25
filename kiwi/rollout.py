@@ -3,6 +3,7 @@
 Policies: "pick" and "spot" keep the base still, "combined" moves everything. "pick" learns from
 starts up to 20 cm off, "spot" only from near the parking spot.
 """
+import mujoco
 import numpy as np
 
 from .env import MIN_DISTANCE, SIDE_TOLERANCE, VMAX, Env, wrap
@@ -52,6 +53,57 @@ def _finish_with_expert(env, expert, obs, kind):
         ys.append(a)
         obs, done, ok = env.step(a)
     return (np.array(xs, np.float32), np.array(ys, np.float32)) if ok else None
+
+
+def chunks(y, horizon):
+    """For every step, the next `horizon` actions in one row. The last action repeats past the end."""
+    i = np.minimum(np.arange(len(y))[:, None] + np.arange(horizon), len(y) - 1)
+    return y[i].reshape(len(y), -1)
+
+
+def player(net, kind):
+    """A policy as a function of the observation. A network that predicts several actions
+    plays them all before it looks again."""
+    queue = []
+
+    def act(obs):
+        if not queue:
+            queue.extend(net(obs).reshape(-1, 9))
+        return policy_action(lambda _: queue.pop(0), obs, kind)
+
+    return act
+
+
+def expert_plan(env, expert, horizon):
+    """The expert's next `horizon` actions from here. The simulator is left as it was."""
+    if horizon == 1:
+        return np.clip(expert.act(), -1, 1)
+    saved = mujoco.MjData(env.m)
+    mujoco.mj_copyData(saved, env.m, env.d)
+    other = {k: getattr(env, k) for k in ("q_target", "t", "collided", "side_ok", "tipped")}
+    plan, done = [], False
+    while len(plan) < horizon and not done:
+        plan.append(np.clip(expert.act(), -1, 1))
+        _, done, _ = env.step(plan[-1])
+    mujoco.mj_copyData(env.d, env.m, saved)
+    vars(env).update(other)
+    return chunks(np.array(plan), horizon)[0]
+
+
+def dagger(job):
+    """The combined policy acts for the whole episode while the expert says, at every step, what it
+    would have done. Returns (observations, the expert's actions)."""
+    path, horizon, room, seed = job
+    env, expert = world()
+    act = player(load(path), "combined")
+    obs = training_start(env, "combined", room, seed)
+    expert.reset()
+    xs, ys, done = [], [], False
+    while not done:
+        xs.append(obs)
+        ys.append(expert_plan(env, expert, horizon))
+        obs, done, _ = env.step(act(obs))
+    return np.array(xs, np.float32), np.array(ys, np.float32)
 
 
 class Watcher:
@@ -164,7 +216,7 @@ def evaluate(job):
         best = load(scorer)(spot_features(obs, poses))[:, 0].argmax()
         ok = drive_then_pick(env, load(path), obs, poses[best])
     else:
-        net, kind, done = load(path), "combined" if method == "C" else "pick", False
+        act, done = player(load(path), "combined" if method == "C" else "pick"), False
         while not done:
-            obs, done, ok = env.step(policy_action(net, obs, kind))
+            obs, done, ok = env.step(act(obs))
     return [ok, env.collided, env.tipped, env.t]

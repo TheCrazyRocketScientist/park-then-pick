@@ -108,3 +108,32 @@ def test_takeover_when_the_mug_is_knocked():
     env.d.qpos[env.mug_q + 3:env.mug_q + 7] = [np.cos(0.05), np.sin(0.05), 0, 0]  # tilted by 0.1 rad
     mujoco.mj_forward(env.m, env.d)
     assert watcher.reason() == "knock"
+
+
+def test_chunks_repeat_the_last_action():
+    np.testing.assert_array_equal(rollout.chunks(np.array([[1], [2], [3]]), 2), [[1, 2], [2, 3], [3, 3]])
+
+
+def test_expert_plan_is_what_the_expert_does_and_changes_nothing():
+    def run(plan):
+        env.reset(7, 5, error=0.3)
+        expert.reset()
+        actions, plans, states = [], [], []
+        for _ in range(45):
+            if plan:
+                plans.append(rollout.expert_plan(env, expert, 4))
+            actions.append(np.clip(expert.act(), -1, 1))
+            states.append(env.step(actions[-1])[0])
+        return np.array(actions), np.array(plans), np.array(states)
+
+    actions, plans, states = run(True)
+    np.testing.assert_array_equal(states, run(False)[2])
+    np.testing.assert_array_equal(plans[:40], rollout.chunks(actions, 4)[:40])
+
+
+def test_player_plays_every_predicted_action_before_looking_again():
+    looks = []
+    act = rollout.player(lambda obs: looks.append(obs) or np.arange(18) / 18, "combined")
+    np.testing.assert_allclose([act(0), act(1)], np.arange(18).reshape(2, 9) / 18)
+    act(2)
+    assert looks == [0, 2]

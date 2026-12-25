@@ -1,6 +1,8 @@
-"""The whole study: python -m scripts.experiment OUT_DIR [--tiny | --seeds N].
+"""The whole study: python -m scripts.experiment OUT_DIR [--tiny | --seeds N] [--dagger].
 
 Every finished piece is a file in OUT_DIR, so running it again carries on where it stopped.
+With --dagger it runs the follow-up instead: does the combined policy tip fewer mugs when the expert labels
+the states the policy itself reaches, when it predicts four actions at a time, or both?
 """
 import argparse
 import json
@@ -20,6 +22,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("out", type=Path)
 parser.add_argument("--tiny", action="store_true", help="exercise every stage with very little data")
 parser.add_argument("--seeds", type=int, default=3)
+parser.add_argument("--dagger", action="store_true")
 args = parser.parse_args()
 OUT = args.out
 SEEDS = range(1 if args.tiny else args.seeds)
@@ -35,7 +38,8 @@ ROOMS = [5, 500]
 SETUPS = ["5 rooms", "500 rooms", "+demos", "+corrections"]
 CONDITIONS = [(n, e) for n in (0, 5) for e in (0.05, 0.15, 0.30)]
 SWEEP = [(0, e) for e in (0.0, 0.03, 0.05, 0.10, 0.15, 0.20)]  # Mobi-pi's test: parked this far off
-TEST_SEED = 60_000_000  # never used in training; the pilot's test scenes started at 50,000,000
+TEST_SEED = 70_000_000 if args.dagger else 60_000_000  # never used in training; the pilot's started at 50,000,000
+HORIZONS = [1, 4]  # actions predicted at a time, in the follow-up
 
 
 def save(path, **arrays):
@@ -77,14 +81,14 @@ def gather(pool, fn, make_job, enough, limit=200_000):
     return out
 
 
-def record_demos(pool, name, kind, n_rooms, s, use, steps=None, count=None):
+def record_demos(pool, name, kind, n_rooms, s, use, steps=None, count=None, horizon=1):
     if (OUT / f"{name}.npz").exists():
         return
     good = lambda rs: [r for r in rs if r is not None]
     enough = lambda rs: len(good(rs)) >= count if count else sum(len(r[0]) for r in good(rs)) >= steps
     seed0 = first_seed(s, use, kind)
     d = good(gather(pool, rollout.demo, lambda i: (kind, rooms(s, n_rooms, i), seed0 + i), enough))[:count]
-    x, y = (np.concatenate(a)[:steps] for a in zip(*d))
+    x, y = (np.concatenate(a)[:steps] for a in zip(*[(a, rollout.chunks(b, horizon)) for a, b in d]))
     save(OUT / f"{name}.npz", x=x, y=y)
     log(f"{name}: {len(d)} demos, {len(x) / 10:.0f} s")
 
@@ -176,8 +180,43 @@ def main(pool):
     log("done")
 
 
+def follow_up(pool):
+    """Two ways to spend the same number of extra expert labels and training steps, for each horizon."""
+    each = [(h, s) for s in SEEDS for h in HORIZONS]
+    name = lambda setup, h: f"{setup}, {h} at a time"
+    out = lambda setup, h, s: model(name(setup, h), "combined", s)
+    log("1. demonstrations")
+    for h, s in each:
+        record_demos(pool, f"demos_{h}_{s}", "combined", 500, s, 0, steps=DEMO_STEPS, horizon=h)
+        record_demos(pool, f"extra_{h}_{s}", "combined", 500, s, 1, steps=DEMO_STEPS, horizon=h)
+    log("2. policies")
+    pool.map(fit, [(out("base", h, s), [f"demos_{h}_{s}"], None, None, TRAIN_STEPS, s, False) for h, s in each], chunksize=1)
+    pool.map(fit, [(out("more demos", h, s), [f"demos_{h}_{s}"], [f"extra_{h}_{s}"], out("base", h, s),
+                    ROUNDS * TUNE_STEPS, s, False) for h, s in each], chunksize=1)
+    log("3. DAgger")
+    for r in range(ROUNDS):
+        last = lambda h, s: str(OUT / f"round_{h}_{s}_{r - 1}.npz") if r else out("base", h, s)
+        for h, s in each:
+            if not (OUT / f"dagger_{h}_{s}_{r}.npz").exists():
+                n = DEMO_STEPS // ROUNDS
+                got = gather(pool, rollout.dagger, lambda i: (last(h, s), h, rooms(s, 500, i), first_seed(s, 2 + r, "combined") + i),
+                             lambda rs: sum(len(x) for x, _ in rs) >= n)
+                x, y = (np.concatenate(a)[:n] for a in zip(*got))
+                save(OUT / f"dagger_{h}_{s}_{r}.npz", x=x, y=y)
+                log(f"dagger_{h}_{s}_{r}: {len(x)} labels")
+        pool.map(fit, [(str(OUT / f"round_{h}_{s}_{r}.npz"), [f"demos_{h}_{s}"], [f"dagger_{h}_{s}_{q}" for q in range(r + 1)],
+                        last(h, s), TUNE_STEPS, s, False) for h, s in each], chunksize=1)
+    log("4. tests")
+    for h, s in each:
+        if not Path(out("DAgger", h, s)).exists():
+            os.link(OUT / f"round_{h}_{s}_{ROUNDS - 1}.npz", out("DAgger", h, s))
+        for setup in ("base", "more demos", "DAgger"):
+            test(pool, f"test_{setup.replace(' ', '_')}_{h}_{s}", name(setup, h), "C", CONDITIONS, s)
+    log("done")
+
+
 if __name__ == "__main__":
     T0 = time.time()
     OUT.mkdir(parents=True, exist_ok=True)
     with Pool(int(os.environ.get("PROCS", os.cpu_count()))) as pool:
-        main(pool)
+        (follow_up if args.dagger else main)(pool)
