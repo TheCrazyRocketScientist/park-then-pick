@@ -84,7 +84,11 @@ class Expert:
         ahead = np.array([np.cos(heading), np.sin(heading), 0])
         across = np.array([-np.sin(heading), np.cos(heading), 0])
         point = np.cos(PITCH) * ahead - [0, 0, np.sin(PITCH)]
-        grasp = np.array([mug[0], mug[1], mug[2] - 0.045 + GRASP_Z]) + JAW_OFFSET * across
+        # Keep the fixed finger away from the handle by turning the jaws over when needed.
+        handle = -(R @ e.d.xmat[e.mug_body].reshape(3, 3)[:, 0])
+        flip = handle @ across > 0.3
+        offset = -JAW_OFFSET if flip else JAW_OFFSET
+        grasp = np.array([mug[0], mug[1], mug[2] - 0.045 + GRASP_Z]) + offset * across
         commanded = self.ik.tip(e.q_target)  # plan from here: the real arm lags behind it
         err = commanded - grasp
         off_line = np.linalg.norm(err - (err @ point) * point)
@@ -99,7 +103,7 @@ class Expert:
             open_ = 1.0
         step = target - commanded
         target = commanded + step * min(1, MAX_TIP_STEP / (np.linalg.norm(step) + 1e-9))  # keeps the path straight
-        q, pos_err, _ = self.ik.solve(target, PITCH)
+        q, pos_err, _ = self.ik.solve(target, PITCH, flip)
         return np.append(toward(q, e.q_target), open_), pos_err
 
     def act(self):

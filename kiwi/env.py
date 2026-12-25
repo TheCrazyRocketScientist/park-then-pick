@@ -25,7 +25,7 @@ LIFT = 0.10
 SIDE_TOLERANCE = np.deg2rad(35)
 N_RAYS = 24
 RAY_RANGE = 1.5
-HOME = np.array([0.0, -1.6, 1.5, 0.9, 0.0])
+HOME = np.array([0.0, -1.7, 1.03, -1.2, 0.0])  # tucked above the base for driving
 GRIP_OPEN, GRIP_CLOSED = 1.2, -0.17
 VMAX = np.array([0.25, 0.25, 1.2])
 DQMAX = 0.15  # rad per control step
@@ -119,7 +119,7 @@ class Env:
         q[self.grip_q] = GRIP_OPEN
         self.d.ctrl[self.act_arm], self.d.ctrl[self.act_grip] = HOME, GRIP_OPEN
         self.q_target = HOME.copy()
-        self.t, self.collided, self.side_ok = 0, False, False
+        self.t, self.collided, self.side_ok, self.tipped = 0, False, False, False
         mujoco.mj_forward(self.m, self.d)
         return self.obs()
 
@@ -215,7 +215,8 @@ class Env:
             d = self.base[:2] - self.mug[:2]
             self.side_ok = abs(wrap(np.arctan2(d[1], d[0]) - self.approach)) < SIDE_TOLERANCE
         success = bool(lifted and self.side_ok and not self.collided)
-        done = success or lifted or self.collided or self.t >= MAX_STEPS
+        self.tipped = not lifted and self.d.xmat[self.mug_body][8] < 0.5 and self.mug[2] < 0.06
+        done = success or lifted or self.collided or self.tipped or self.t >= MAX_STEPS
         return self.obs(), done, success
 
     def _hits_scene(self):

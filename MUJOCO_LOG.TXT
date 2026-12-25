@@ -64,3 +64,81 @@ ls_iterations: parent has 50 (default), child has 20, keeping parent value
 
 WARNING Fri Dec 25 15:18:25 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
 
+WARNING Fri Dec 25 15:18:57 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:18:57 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:18:57 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:18:57 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:18:58 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:18:58 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:19:16 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:19:16 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:19:27 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:19:27 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:19:28 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:19:28 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:19:28 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:19:28 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:19:28 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:19:28 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:20:39 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:20:39 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:21:11 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:21:11 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:21:11 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:21:11 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:21:11 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:21:11 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+
+WARNING Fri Dec 25 15:21:11 2026: Attach conflict when attaching 'so101', policy is 'warning'
+iterations: parent has 100 (default), child has 10, keeping parent value
+ls_iterations: parent has 50 (default), child has 20, keeping parent value
+
+WARNING Fri Dec 25 15:21:11 2026: Attaching a spec with an empty prefix may prevent the model from being saved correctly.
+

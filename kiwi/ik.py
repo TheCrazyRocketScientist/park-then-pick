@@ -2,7 +2,9 @@
 import mujoco
 import numpy as np
 
-from .env import HOME, SHOULDER_FORWARD
+from .env import SHOULDER_FORWARD
+
+SEED = np.array([0.0, -1.6, 1.5, 0.9, 0.0])  # elbow-up start, picks one of the arm's solutions
 
 
 class IK:
@@ -16,12 +18,14 @@ class IK:
         mujoco.mj_kinematics(self.e.m, self.d)
         return self.d.site_xpos[self.e.site].copy()
 
-    def solve(self, target, pitch, iters=40):
-        """target: tip position in the base frame; pitch: rad below horizontal. Returns (q, position error)."""
+    def solve(self, target, pitch, flip=False, iters=60):
+        """target: tip position in the base frame; pitch: rad below horizontal; flip: turn the jaws over.
+        Returns (q, position error, pitch error)."""
         e, d = self.e, self.d
         d.qpos[:] = 0
-        q = HOME.copy()
+        q = SEED.copy()
         q[0] = -np.arctan2(target[1], target[0] - SHOULDER_FORWARD)
+        q[4] = 1.62 if flip else -1.52
         jp, jr = np.zeros((3, e.m.nv)), np.zeros((3, e.m.nv))
         for _ in range(iters):
             d.qpos[e.arm_q] = q
