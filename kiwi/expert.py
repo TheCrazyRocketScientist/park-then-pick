@@ -6,15 +6,17 @@ import heapq
 
 import numpy as np
 
-from .env import DQMAX, GRIP_OPEN, HOME, ROOM, VMAX, wrap
+from .env import DQMAX, HOME, ROOM, VMAX, wrap
 from .ik import IK
 
 PARK = 0.34  # preferred base-to-mug distance
-PITCH = 0.75
+REACH = [(0.20, 1.2), (0.33, 0.75), (0.46, 0.68)]  # (base-to-mug distance, reach angle): steeper when close
 GRASP_Z = 0.05
+DEPTH = 0.012  # how far past the mug's centre the fingertips go
+HELD = (0.2, 1.0)  # finger angle when closed on the mug or its handle
 JAW_OFFSET = 0.008  # the tip frame sits this far off the centre of a mug held in the jaws
 PREGRASP = 0.09
-MAX_TIP_STEP = 0.04
+MIN_TIP_STEP, MAX_TIP_STEP = 0.012, 0.04  # m per control step
 CELL = 0.05
 
 
@@ -83,33 +85,44 @@ class Expert:
         heading = np.arctan2(mug[1], mug[0] - 0.067)
         ahead = np.array([np.cos(heading), np.sin(heading), 0])
         across = np.array([-np.sin(heading), np.cos(heading), 0])
-        point = np.cos(PITCH) * ahead - [0, 0, np.sin(PITCH)]
+        pitch = np.interp(np.hypot(mug[0], mug[1]), *zip(*REACH))
+        point = np.cos(pitch) * ahead - [0, 0, np.sin(pitch)]
         # Keep the fixed finger away from the handle by turning the jaws over when needed.
         handle = -(R @ e.d.xmat[e.mug_body].reshape(3, 3)[:, 0])
         flip = handle @ across > 0.3
         offset = -JAW_OFFSET if flip else JAW_OFFSET
-        grasp = np.array([mug[0], mug[1], mug[2] - 0.045 + GRASP_Z]) + offset * across
+        grasp = np.array([mug[0], mug[1], mug[2] - 0.045 + GRASP_Z]) + offset * across + DEPTH * point
         commanded = self.ik.tip(e.q_target)  # plan from here: the real arm lags behind it
         err = commanded - grasp
-        off_line = np.linalg.norm(err - (err @ point) * point)
+        roll_error = abs(e.d.qpos[e.arm_q[4]] - (1.62 if flip else -1.52))
+        lag = np.linalg.norm(commanded - tip)
+        off_line = np.linalg.norm(err - (err @ point) * point) + 0.05 * max(0, roll_error - 0.15) + 0.5 * lag
         closed = e.d.ctrl[e.act_grip] < 0
-        if np.linalg.norm(tip - grasp) < (0.03 if closed else 0.012):
-            settled = closed and abs(e.d.qvel[e.m.jnt_dofadr[e.m.joint("gripper_arm").id]]) < 0.1
-            target = np.array([*grasp[:2], 0.2]) if settled or mug[2] > 0.06 else grasp
+        if np.linalg.norm(tip - grasp) < (0.035 if closed else 0.008):
+            held = closed and HELD[0] < e.d.qpos[e.grip_q] < HELD[1] and abs(e.d.qvel[e.grip_v]) < 0.3
+            target = np.array([*grasp[:2], 0.2]) if held else commanded  # stay still while the fingers close
             open_ = -1.0
         else:
             # Funnel: the further the tip is off the approach line, the further back it aims.
             target = grasp - np.clip(5 * (off_line - 0.008), 0, PREGRASP) * point
             open_ = 1.0
+        if mug[2] < 0.06 and np.linalg.norm(tip - grasp) > PREGRASP + 0.05:  # far away: swing the joints to just above the pre-grasp
+            q, pos_err, _ = self.ik.solve(grasp - PREGRASP * point + [0, 0, 0.05], pitch, flip, e.q_target)
+            return np.append(toward(q, e.q_target), 1.0), pos_err
         step = target - commanded
-        target = commanded + step * min(1, MAX_TIP_STEP / (np.linalg.norm(step) + 1e-9))  # keeps the path straight
-        q, pos_err, _ = self.ik.solve(target, PITCH, flip)
+        speed = np.clip(0.4 * np.linalg.norm(tip - grasp), MIN_TIP_STEP, MAX_TIP_STEP)  # slow down near the mug
+        target = commanded + step * min(1, speed / (np.linalg.norm(step) + 1e-9))  # keeps the path straight
+        q, pos_err, _ = self.ik.solve(target, pitch, flip, e.q_target)
         return np.append(toward(q, e.q_target), open_), pos_err
 
     def act(self):
         base = self.e.base
         parked = np.linalg.norm(base[:2] - self.park[:2]) < 0.03 and abs(wrap(base[2] - self.park[2])) < 0.08
         if parked or self.e.mug[2] > 0.06:
-            return np.concatenate([np.zeros(3), self.arm()[0]])
+            return self.act_parked()
         home = np.append(toward(HOME, self.e.q_target), 1.0)
         return np.concatenate([self.drive(), home])
+
+    def act_parked(self):
+        """Pick without moving the base, from wherever it stands."""
+        return np.concatenate([np.zeros(3), self.arm()[0]])

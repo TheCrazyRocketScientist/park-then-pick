@@ -87,6 +87,7 @@ class Env:
         self.arm_v = np.array([m.jnt_dofadr[jid(n + "_arm")] for n in ARM_JOINTS])
         self.arm_range = np.array([m.jnt_range[jid(n + "_arm")] for n in ARM_JOINTS])
         self.grip_q = m.jnt_qposadr[jid("gripper_arm")]
+        self.grip_v = m.jnt_dofadr[jid("gripper_arm")]
         self.base_q = np.array([m.jnt_qposadr[jid(n)] for n in ("base_x", "base_y", "base_yaw")])
         self.mug_q = m.jnt_qposadr[jid("mug")]
         self.act_arm = np.array([m.actuator(n + "_arm").id for n in ARM_JOINTS])
@@ -191,7 +192,7 @@ class Env:
         rel = wrap(self.approach - yaw)
         return np.concatenate([
             mug, tip, mug - tip, [np.sin(rel), np.cos(rel)],
-            self.d.qpos[self.arm_q], [self.d.qpos[self.grip_q]], self.q_target, [self.d.ctrl[self.act_grip]],
+            self.d.qpos[self.arm_q], [self.d.qpos[self.grip_q], self.d.qvel[self.grip_v]], self.q_target, [self.d.ctrl[self.act_grip]],
             self.scan(),
         ]).astype(np.float32)
 

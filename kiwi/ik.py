@@ -18,12 +18,19 @@ class IK:
         mujoco.mj_kinematics(self.e.m, self.d)
         return self.d.site_xpos[self.e.site].copy()
 
-    def solve(self, target, pitch, flip=False, iters=60):
+    def solve(self, target, pitch, flip=False, q_now=None):
+        """Solve from the standard start, and from q_now if that fails. See _solve."""
+        best = self._solve(target, pitch, flip, SEED)
+        if best[1] > 0.003 and q_now is not None:
+            best = min(best, self._solve(target, pitch, flip, q_now), key=lambda r: r[1])
+        return best
+
+    def _solve(self, target, pitch, flip, start, iters=60):
         """target: tip position in the base frame; pitch: rad below horizontal; flip: turn the jaws over.
         Returns (q, position error, pitch error)."""
         e, d = self.e, self.d
         d.qpos[:] = 0
-        q = SEED.copy()
+        q = start.copy()
         q[0] = -np.arctan2(target[1], target[0] - SHOULDER_FORWARD)
         q[4] = 1.62 if flip else -1.52
         jp, jr = np.zeros((3, e.m.nv)), np.zeros((3, e.m.nv))
