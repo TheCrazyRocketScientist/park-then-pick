@@ -6,10 +6,10 @@ import heapq
 
 import numpy as np
 
-from .env import DQMAX, HOME, ROOM, VMAX, wrap
+from .env import DQMAX, HOME, PARK, ROOM, VMAX, wrap
 from .ik import IK
 
-PARK = 0.34  # preferred base-to-mug distance
+OVERLAP = 0.12  # start reaching this far from the parking spot, while still driving
 REACH = [(0.20, 1.2), (0.33, 0.75), (0.46, 0.68)]  # (base-to-mug distance, reach angle): steeper when close
 GRASP_Z = 0.05
 DEPTH = 0.012  # how far past the mug's centre the fingertips go
@@ -116,12 +116,14 @@ class Expert:
         return np.append(toward(q, e.q_target), open_), pos_err
 
     def act(self):
+        """Drive and pick, starting to reach before the base has arrived."""
         base = self.e.base
-        parked = np.linalg.norm(base[:2] - self.park[:2]) < 0.03 and abs(wrap(base[2] - self.park[2])) < 0.08
-        if parked or self.e.mug[2] > 0.06:
+        off, turn = np.linalg.norm(base[:2] - self.park[:2]), abs(wrap(base[2] - self.park[2]))
+        if self.e.mug[2] > 0.06 or self.e.d.ctrl[self.e.act_grip] < 0:
             return self.act_parked()
-        home = np.append(toward(HOME, self.e.q_target), 1.0)
-        return np.concatenate([self.drive(), home])
+        if off < OVERLAP and turn < 0.5:
+            return np.concatenate([self.drive(), self.arm()[0]])
+        return np.concatenate([self.drive(), np.append(toward(HOME, self.e.q_target), 1.0)])
 
     def act_parked(self):
         """Pick without moving the base, from wherever it stands."""

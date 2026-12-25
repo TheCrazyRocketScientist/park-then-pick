@@ -4,16 +4,15 @@ warnings.filterwarnings("ignore")
 import kiwi  # noqa: F401
 import numpy as np
 
-from kiwi.env import SIDES, Env
-from kiwi.expert import PARK, Expert
+from kiwi import rollout
+from kiwi.env import PARK, SIDES, wrap
 
-env = Env()
-expert = Expert(env)
+env, expert = rollout.world()
 
 
 def test_same_seed_gives_same_episode():
     def run():
-        env.reset(7, 5)
+        env.reset(7, 5, error=0.3)
         expert.reset()
         return np.array([env.step(expert.act())[0] for _ in range(40)])
 
@@ -23,8 +22,7 @@ def test_same_seed_gives_same_episode():
 def test_expert_picks_from_every_side():
     seen = {}
     for seed in range(12):
-        env.reset(seed)
-        env.reset(seed, start=env.parking_pose(PARK))
+        env.reset(seed, 0)
         done = False
         while not done:
             _, done, ok = env.step(expert.act_parked())
@@ -33,8 +31,7 @@ def test_expert_picks_from_every_side():
 
 
 def test_wrong_side_is_a_failure():
-    env.reset(3)
-    env.reset(3, start=env.parking_pose(PARK))
+    env.reset(3, 0)
     env.approach += np.pi / 2  # the command now asks for a different side
     done = False
     while not done:
@@ -51,8 +48,53 @@ def test_doing_nothing_fails():
 
 
 def test_hitting_a_wall_ends_the_episode():
-    env.reset(0, start=(1.0, 0, 0))
+    env.reset(0, 0, start=(1.0, 0, 0))
     done = False
     while not done:
         _, done, ok = env.step(np.array([1, 0, 0, 0, 0, 0, 0, 0, 1.0]))
     assert env.collided and not ok
+
+
+def test_room_fixes_the_layout_and_seed_the_rest():
+    env.reset(1, room=9)
+    first, mug = env.obstacles, env.mug_xy
+    env.reset(2, room=9)
+    np.testing.assert_array_equal(first, env.obstacles)
+    assert not np.allclose(mug, env.mug_xy)
+    env.reset(1, room=10)
+    assert first.shape != env.obstacles.shape or not np.allclose(first, env.obstacles)
+
+
+def test_start_error_is_the_distance_from_the_parking_spot():
+    for seed in range(20):
+        env.reset(seed, 5, error=0.15)
+        assert np.isclose(np.linalg.norm(env.base[:2] - env.parking_pose(PARK)[:2]), 0.15)
+
+
+def test_spots_match_the_simulator():
+    """Method B works from the observation alone; its geometry must agree with the true pose."""
+    obs = env.reset(4, 0, error=0.2)
+    local = rollout.spots(obs, np.array([PARK]), np.array([0.0]))[0]
+    x, y, yaw = env.base
+    world = [x + np.cos(yaw) * local[0] - np.sin(yaw) * local[1], y + np.sin(yaw) * local[0] + np.cos(yaw) * local[1]]
+    truth = env.parking_pose(PARK)
+    np.testing.assert_allclose(world, truth[:2], atol=1e-3)
+    assert abs(wrap(yaw + local[2] - truth[2])) < 1e-2
+
+
+def test_takeover_on_an_empty_grasp():
+    env.reset(0, 0, error=0.05)
+    watcher, reasons = rollout.Watcher(env), []
+    for _ in range(20):
+        env.step(np.array([0, 0, 0, 0, 0, 0, 0, 0, -1.0]))
+        reasons.append(watcher.reason())
+    assert "empty grasp" in reasons
+
+
+def test_takeover_when_nothing_happens():
+    env.reset(0, 0, error=0.05)
+    watcher, reasons = rollout.Watcher(env), []
+    for _ in range(40):
+        reasons.append(watcher.reason())
+        env.step(np.array([0, 0, 0, 0, 0, 0, 0, 0, 1.0]))
+    assert reasons.index("stuck") >= 29

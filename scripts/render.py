@@ -13,7 +13,7 @@ from kiwi.expert import Expert
 seed, obstacles, out = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 env = Env()
 expert = Expert(env)
-env.reset(seed, obstacles)
+env.reset(seed, obstacles, error=0.3)
 expert.reset()
 renderer = mujoco.Renderer(env.m, 360, 480)
 cam = mujoco.MjvCamera()

@@ -14,13 +14,15 @@ SIDES = ["front", "left", "right"]
 SIDE_ANGLE = {"front": 0.0, "left": np.pi / 2, "right": -np.pi / 2}
 
 BASE_RADIUS = 0.15
+PARK = 0.34  # preferred base-to-mug distance
+MIN_DISTANCE = 0.24  # closer than this the chassis is about to touch the mug
 SHOULDER_FORWARD = 0.067  # shoulder pan axis, ahead of the base centre
 SHOULDER_HEIGHT = 0.152
 MUG_RADIUS, MUG_HEIGHT = 0.026, 0.09
 ROOM = 1.2  # half-width
 MAX_OBSTACLES = 6
 DT = 0.1  # control period
-MAX_STEPS = 250
+MAX_STEPS = 120
 LIFT = 0.10
 SIDE_TOLERANCE = np.deg2rad(35)
 N_RAYS = 24
@@ -101,21 +103,35 @@ class Env:
         self.robot = {g for g in range(m.ngeom) if m.body_rootid[m.geom_bodyid[g]] == base_id}
 
     # --- scene -----------------------------------------------------------------
-    def reset(self, seed, n_obstacles=0, start=None):
-        """Random mug, side, obstacles and start pose. `start` = (x, y, yaw) overrides the start pose."""
-        rng = np.random.default_rng(seed)
+    def reset(self, seed, n_obstacles=None, room=None, start=None, error=0.0):
+        """`room` fixes the obstacle layout and `seed` everything else (mug, side, start pose).
+
+        n_obstacles None: the room decides (0 to 6). The base starts `error` metres off the parking
+        spot, where a navigation stack might leave it, unless `start` = (x, y, yaw) is given."""
+        room_rng = np.random.default_rng([1, seed if room is None else room])
+        rng = np.random.default_rng([2, seed])
+        n = room_rng.integers(MAX_OBSTACLES + 1) if n_obstacles is None else n_obstacles
         mujoco.mj_resetData(self.m, self.d)
+        self.obstacles = np.zeros((0, 2))
+        while len(self.obstacles) < n:
+            p = room_rng.uniform(-0.85, 0.85, 2)
+            if all(np.linalg.norm(p - o) > 0.25 for o in self.obstacles):
+                self.obstacles = np.vstack([self.obstacles, p])
         self.side = SIDES[rng.integers(3)]
-        self.mug_xy = rng.uniform(-0.4, 0.4, 2)
-        self.mug_yaw = rng.uniform(-np.pi, np.pi)
-        self.approach = wrap(self.mug_yaw + SIDE_ANGLE[self.side])  # direction from mug to robot
-        self.obstacles = self._place_obstacles(rng, n_obstacles)
+        while True:  # a mug with room to park on the requested side
+            self.mug_xy, self.mug_yaw = rng.uniform(-0.5, 0.5, 2), rng.uniform(-np.pi, np.pi)
+            self.approach = wrap(self.mug_yaw + SIDE_ANGLE[self.side])  # direction from mug to robot
+            if self.clearance(self.mug_xy) + BASE_RADIUS > 0.08 and self.clearance(self.parking_pose(PARK)[:2]) > 0.04:
+                break
+        if start is None:
+            start = self._start_near_parking(rng, error)
+        n_obstacles = n
         for i in range(MAX_OBSTACLES):
             x, y = self.obstacles[i][:2] if i < n_obstacles else (10 + i, 10)
             self.d.mocap_pos[i] = [x, y, 0.15]
         q = self.d.qpos
         q[self.mug_q:self.mug_q + 7] = [*self.mug_xy, MUG_HEIGHT / 2, np.cos(self.mug_yaw / 2), 0, 0, np.sin(self.mug_yaw / 2)]
-        q[self.base_q] = self._random_start(rng) if start is None else start
+        q[self.base_q] = start
         q[self.arm_q] = HOME
         q[self.grip_q] = GRIP_OPEN
         self.d.ctrl[self.act_arm], self.d.ctrl[self.act_grip] = HOME, GRIP_OPEN
@@ -130,18 +146,6 @@ class Env:
         xy = self.mug_xy + distance * u + lateral * np.array([-u[1], u[0]])
         return np.array([*xy, wrap(self.approach + np.pi + yaw_error)])
 
-    def _place_obstacles(self, rng, n):
-        """Obstacles near the mug, but never on the requested parking area."""
-        park = self.parking_pose(0.33)[:2]
-        out = []
-        while len(out) < n:
-            r, a = rng.uniform(0.2, 0.75), rng.uniform(-np.pi, np.pi)
-            p = self.mug_xy + r * np.array([np.cos(a), np.sin(a)])
-            if np.linalg.norm(p - park) > BASE_RADIUS + 0.16 and all(np.linalg.norm(p - o) > 0.2 for o in out):
-                if np.abs(p).max() < ROOM - 0.1:
-                    out.append(p)
-        return np.array(out).reshape(-1, 2)
-
     def clearance(self, xy):
         """Distance from the base's edge to the closest wall or obstacle (negative = overlapping)."""
         xy = np.asarray(xy, float)
@@ -150,11 +154,12 @@ class Env:
             c = np.minimum(c, np.linalg.norm(np.maximum(np.abs(xy - o) - 0.08, 0), axis=-1))
         return c - BASE_RADIUS
 
-    def _random_start(self, rng):
+    def _start_near_parking(self, rng, error):
         while True:
-            xy = rng.uniform(-ROOM, ROOM, 2)
-            if self.clearance(xy) > 0.05 and np.linalg.norm(xy - self.mug_xy) > 0.5:
-                return np.array([*xy, rng.uniform(-np.pi, np.pi)])
+            a = rng.uniform(-np.pi, np.pi)
+            pose = self.parking_pose(PARK + error * np.cos(a), error * np.sin(a), rng.uniform(-1, 1) * min(error, 0.3))
+            if np.linalg.norm(pose[:2] - self.mug_xy) > MIN_DISTANCE and self.clearance(pose[:2]) > 0.03:
+                return pose
 
     # --- state -----------------------------------------------------------------
     @property
