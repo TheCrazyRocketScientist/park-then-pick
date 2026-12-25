@@ -37,7 +37,7 @@ fixed-base policy's success, and re-parking wins most of it back) and
 
 | File | What it does |
 |---|---|
-| `kiwi/env.py` | simulator: room, robot, 48 observations, 9 actions |
+| `kiwi/env.py` | simulator: room, robot, 50 observations, 9 actions |
 | `kiwi/expert.py`, `kiwi/ik.py` | scripted expert that records demonstrations and corrections |
 | `kiwi/learn.py` | behaviour cloning with a small network |
 | `kiwi/rollout.py` | one episode of each kind, including the automatic takeover rule |

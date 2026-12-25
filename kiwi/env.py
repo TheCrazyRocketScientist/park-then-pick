@@ -198,7 +198,7 @@ class Env:
         return np.concatenate([
             mug, tip, mug - tip, [np.sin(rel), np.cos(rel)],
             self.d.qpos[self.arm_q], [self.d.qpos[self.grip_q], self.d.qvel[self.grip_v]], self.q_target, [self.d.ctrl[self.act_grip]],
-            self.scan(),
+            self.scan(), (to_base @ self.d.xmat[self.mug_body].reshape(3, 3)[:, 0])[:2],  # last: which way the mug is turned (its handle)
         ]).astype(np.float32)
 
     # --- control ---------------------------------------------------------------

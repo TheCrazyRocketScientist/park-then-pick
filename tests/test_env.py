@@ -137,3 +137,14 @@ def test_player_plays_every_predicted_action_before_looking_again():
     np.testing.assert_allclose([act(0), act(1)], np.arange(18).reshape(2, 9) / 18)
     act(2)
     assert looks == [0, 2]
+
+
+def test_the_policy_can_see_the_handle():
+    """The expert turns its jaws to avoid the handle, so the observation has to show where it is."""
+    seen = []
+    for yaw in (0.0, np.pi / 2, np.pi):
+        env.reset(5, 0, error=0.05)
+        env.d.qpos[env.mug_q + 3:env.mug_q + 7] = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
+        mujoco.mj_forward(env.m, env.d)
+        seen.append(env.obs())
+    assert min(np.abs(seen[i] - seen[j]).max() for i, j in [(0, 1), (0, 2), (1, 2)]) > 0.5
